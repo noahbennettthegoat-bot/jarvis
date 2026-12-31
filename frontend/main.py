@@ -281,4 +281,32 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    web.run_app(app, host=UI_HOST, port=UI_PORT, print=None)
+    import sys
+
+    from shared.net import port_in_use
+
+    def _port_conflict_message() -> str:
+        return (
+            f"\nerror: port {UI_PORT} is already in use — something else is \
+listening there.\n\n"
+            "If this is an older Jarvis frontend still running:\n"
+            "    pkill -f 'python3 -m frontend.main'\n\n"
+            "see what owns it:\n"
+            f"    ss -lntp | grep {UI_PORT}        # or: sudo lsof -iTCP:{UI_PORT}\n\n"
+            "or run Jarvis on another port:\n"
+            f"    JARVIS_UI_PORT=8082 python3 -m frontend.main\n"
+        )
+
+    if port_in_use(UI_HOST, UI_PORT):
+        print(_port_conflict_message(), file=sys.stderr)
+        raise SystemExit(1)
+
+    try:
+        web.run_app(app, host=UI_HOST, port=UI_PORT, print=None)
+    except OSError as exc:  # lost the bind race — stay readable
+        import errno
+
+        if exc.errno == errno.EADDRINUSE:
+            print(_port_conflict_message(), file=sys.stderr)
+            raise SystemExit(1) from exc
+        raise
