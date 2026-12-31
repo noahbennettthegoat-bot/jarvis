@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>JARVIS</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<div class="hud">
+  <header class="topbar">
+    <div class="brand">
+      <span class="orb" id="orb"></span>
+      <h1>JARVIS</h1>
+      <span class="sub">Acer frontend &middot; AntiX</span>
+    </div>
+    <div class="pills">
+      <span class="pill" id="pill-backend">backend: connecting</span>
+      <span class="pill" id="pill-ollama">ollama: ?</span>
+      <span class="pill" id="pill-stt">stt: ?</span>
+      <span class="pill" id="pill-mic">mic: ?</span>
+      <span class="pill" id="pill-wake" title="Jarvis only acts when it hears this">wake: ?</span>
+      <span class="pill" id="pill-tts">tts: ?</span>
+    </div>
+  </header>
+
+  <main class="stream" id="stream" aria-live="polite">
+    <div class="line system">Jarvis online. Say “Jarvis …” near the Mac’s mic, or type below.</div>
+  </main>
+
+  <footer class="console">
+    <button id="mic-help" class="ghost" title="The Mac captures audio; this Acer plays it back and runs actions.
+Try: “move mouse to center”, “click”, “type hello world”, “open firefox”, “volume up”, “screenshot”.">?</button>
+    <input id="input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="Type a command or question…  (Enter to send)" />
+    <button id="send">Send</button>
+    <button id="stop" class="ghost danger" title="Stop the current task (or say “stop”)">Stop</button>
+    <button id="copy" class="ghost" title="Copy last reply to clipboard">Copy</button>
+  </footer>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

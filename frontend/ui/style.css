@@ -1,0 +1,213 @@
+:root {
+  --bg: #05080d;
+  --panel: #0a1018;
+  --line: #142033;
+  --cyan: #35e6f5;
+  --cyan-dim: #1b7d88;
+  --text: #d4e7ef;
+  --muted: #6c8697;
+  --warn: #ffb347;
+  --bad: #ff5c72;
+  --good: #4bf5a6;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, #0d2230 0%, transparent 60%),
+    var(--bg);
+  color: var(--text);
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 15px;
+}
+
+.hud {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 18px 20px 16px;
+  gap: 14px;
+}
+
+/* ---------- top bar ---------- */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.brand { display: flex; align-items: baseline; gap: 10px; }
+
+.brand h1 {
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0.32em;
+  font-weight: 600;
+  color: #eafcff;
+  text-shadow: 0 0 18px rgba(53, 230, 245, 0.45);
+}
+
+.brand .sub { font-size: 11px; color: var(--muted); letter-spacing: 0.1em; }
+
+.orb {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--muted);
+  box-shadow: 0 0 0 0 rgba(53, 230, 245, 0.6);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+  align-self: center;
+}
+.orb.online { background: var(--cyan); animation: pulse 2.4s infinite; }
+.orb.offline { background: var(--bad); }
+
+@keyframes pulse {
+  0%   { box-shadow: 0 0 0 0 rgba(53, 230, 245, 0.55); }
+  70%  { box-shadow: 0 0 0 12px rgba(53, 230, 245, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(53, 230, 245, 0); }
+}
+
+.pills { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.pill {
+  font-size: 11px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(10, 16, 24, 0.8);
+  white-space: nowrap;
+}
+.pill.ok { color: var(--good); border-color: rgba(75, 245, 166, 0.35); }
+.pill.bad { color: var(--bad); border-color: rgba(255, 92, 114, 0.35); }
+.pill.warn { color: var(--warn); border-color: rgba(255, 179, 71, 0.35); }
+
+/* ---------- stream ---------- */
+.stream {
+  overflow-y: auto;
+  padding: 6px 4px 6px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cyan-dim) transparent;
+}
+.stream::-webkit-scrollbar { width: 6px; }
+.stream::-webkit-scrollbar-thumb { background: var(--cyan-dim); border-radius: 3px; }
+
+.line {
+  padding: 9px 13px;
+  border-left: 2px solid var(--line);
+  background: linear-gradient(90deg, rgba(20, 32, 51, 0.55), transparent 70%);
+  border-radius: 0 8px 8px 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  animation: fadein 0.22s ease;
+}
+@keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+
+.line.system { color: var(--muted); font-size: 12.5px; border-left-color: var(--line); }
+.line.user { border-left-color: var(--cyan-dim); color: #9fd8e4; }
+.line.user::before { content: "YOU  "; color: var(--muted); font-size: 10.5px; letter-spacing: 0.16em; }
+.line.jarvis { border-left-color: var(--cyan); color: #f0feff; }
+.line.jarvis::before { content: "JARVIS  "; color: var(--cyan); font-size: 10.5px; letter-spacing: 0.16em; }
+.line.action { border-left-color: var(--good); color: var(--good); font-size: 12.5px; }
+.line.action.bad { border-left-color: var(--bad); color: var(--bad); }
+.line.action::before { content: "ACTION  "; font-size: 10.5px; letter-spacing: 0.16em; opacity: 0.85; }
+
+/* ---------- console ---------- */
+.console {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+}
+
+#input {
+  flex: 1;
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: 11px 13px;
+  border-radius: 9px;
+  font: inherit;
+  outline: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+#input:focus {
+  border-color: var(--cyan-dim);
+  box-shadow: 0 0 0 3px rgba(53, 230, 245, 0.09);
+}
+#input::placeholder { color: #41586a; }
+
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 11px 16px;
+  border-radius: 9px;
+  border: 1px solid var(--cyan-dim);
+  background: rgba(53, 230, 245, 0.1);
+  color: var(--cyan);
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.06s ease;
+}
+button:hover { background: rgba(53, 230, 245, 0.18); }
+button:active { transform: translateY(1px); }
+
+button.ghost {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  padding: 11px 12px;
+}
+button.ghost:hover { color: var(--cyan); border-color: var(--cyan-dim); }
+
+button.ghost.danger:hover { color: var(--bad); border-color: rgba(255, 92, 114, 0.5); }
+
+/* ---------- task progress ---------- */
+.line.ack { border-left-color: var(--cyan); color: var(--cyan); font-style: italic; }
+.line.ack::before { content: "JARVIS  "; font-size: 10.5px; letter-spacing: 0.16em; font-style: normal; }
+
+.line.step { border-left-color: var(--warn); color: var(--warn); font-size: 12.5px; }
+.line.step::before { content: "→  "; opacity: 0.8; }
+
+.line.cancelled { border-left-color: var(--warn); color: var(--warn); }
+
+.plan {
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--cyan-dim);
+  border-radius: 0 8px 8px 0;
+  background: rgba(10, 16, 24, 0.75);
+  padding: 9px 13px;
+  font-size: 12px;
+  color: var(--muted);
+  animation: fadein 0.22s ease;
+}
+.plan .plan-title {
+  color: var(--cyan-dim);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  margin-bottom: 5px;
+}
+.plan ol { margin: 0; padding-left: 18px; }
+.plan li { margin: 2px 0; color: var(--muted); transition: color 0.2s ease; }
+.plan li.active { color: var(--warn); }
+.plan li.done { color: var(--good); }
+.plan li.done::marker { content: "✓ "; }
+
+@media (max-width: 620px) {
+  .hud { padding: 12px 12px 10px; }
+  .brand h1 { font-size: 18px; letter-spacing: 0.2em; }
+  .brand .sub { display: none; }
+  button#copy { display: none; }
+}

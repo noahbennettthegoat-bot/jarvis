@@ -1,0 +1,7 @@
+# Jarvis frontend — Acer (AntiX Linux)
+# Python 3.9+
+aiohttp>=3.9
+websockets>=12.0
+
+# System tools are installed by scripts/setup_acer.sh, not pip:
+#   xdotool wmctrl xclip amixer scrot espeak-ng
