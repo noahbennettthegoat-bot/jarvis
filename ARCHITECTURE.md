@@ -55,6 +55,45 @@ mic ──► on_frame (every 30 ms) ──► WakeWord.feed()  ──► 80 ms 
 * Typed input (HUD / `POST /command`) bypasses the gate — typing is already intent.
 * `WakeWord.strip()` removes the phrase, so the brain only sees the command.
 
+## Multi-step tasks
+
+A request that needs more than one thing done (or a web lookup) becomes a
+**Plan** instead of a single reply:
+
+```
+"can you search the web and see what's the best current ai"
+        │
+   plan_task()            deterministic regex/keyword planner — no model call
+        │
+   Plan[ web_search(query="best current ai") ]
+        │
+   ack "Checking now, sir." ─────────────► Acer speaks it
+   step "Searching the web…" ────────────► Acer speaks it
+        │  web.search() ──► results ──► web.answer() (Ollama grounded on snippets)
+   done "Here's what I found, sir. …" ──► Acer speaks it, HUD shows sources
+        │
+   wake gate reopened ──► ready for the next command back-to-back
+```
+
+Design rules:
+
+* **Planning never calls the model.** Decomposition is `backend/tasks.py`:
+  clause splitting on `and then` / `then` / `after that` / `and`, then intent
+  detection per clause. That makes plans instant, predictable, and available
+  when Ollama is down. ("best ai **and** machine learning" stays one query
+  because neither half stands alone as a command.)
+* **The model only summarises what was retrieved.** `web.answer()` puts the
+  actual snippets in the prompt and falls back to reading them verbatim if the
+  model is unavailable — so a web answer is always grounded.
+* **Single commands never become tasks.** One instant action or one chat
+  question keeps the old, ceremony-free path.
+* **Cancellation is checked between steps** (`threading.Event`), so "stop"
+  aborts before the next step and before the report is spoken.
+* **One task at a time.** A second task while one is running is refused
+  politely rather than clobbering the runner's state.
+* Task events are protocol messages (`task`, `progress`, `cancel`), so the Acer
+  owns the voices and the HUD owns the checklist.
+
 ## The two speeds
 
 Jarvis deliberately has **two separate paths**, and they never share state:
@@ -130,6 +169,8 @@ so a stray frame can never crash a side.
 | Mac WiFi drops | Acer retries with exponential backoff (1 s → 15 s), UI shows `mac: offline` |
 | No mic / no Whisper | Backend still serves; typed input from the Acer UI works |
 | Wake model won't download | Falls back to the text gate automatically; `wake_mode` reports `text` |
+| Web unreachable / disabled | Task reports "couldn't reach the web"; local commands unaffected |
+| Ollama down mid-task | Report falls back to verbatim snippets — still grounded |
 | `xdotool` missing | Action returns `(False, "xdotool not installed")`; UI shows it in red, nothing crashes |
 | No TTS engine | Replies still appear as text |
 | Unknown action name | `execute()` returns an error instead of raising |
@@ -153,6 +194,8 @@ backend/            runs on the Mac
   main.py           FastAPI: /health /status /command /ws
   brain.py          routing: instant engine first, then Ollama
   ollama_client.py  stdlib HTTP client for Ollama
+  tasks.py          multi-step planner + runner (ack, steps, report, cancel)
+  web.py            search + page fetch + grounded summarisation (LAN's only exit)
   wake_word.py      "hey jarvis": openWakeWord ONNX + text-gate fallback
   stt.py            faster-whisper tiny (graceful if missing)
   audio_capture.py  mic + energy VAD, utterances → STT
@@ -168,6 +211,7 @@ shared/protocol.py  the wire contract both halves import
 
 actions/parser.py   instant command parsing (used by both sides)
 
-scripts/            setup_mac.sh, setup_acer.sh, find_mac_ip.sh
-tests/              64 tests, no network required
+scripts/            setup_mac.sh, setup_acer.sh, find_mac_ip.sh,
+                    fake_searx.py (offline search provider)
+tests/              111 tests, no network required
 ```

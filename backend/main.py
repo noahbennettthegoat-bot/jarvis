@@ -38,12 +38,17 @@ from pydantic import BaseModel
 from backend.audio_capture import MicListener
 from backend.brain import Brain
 from backend.ollama_client import OllamaClient
+from backend import tasks as taskmod
+from backend import web as webmod
 from backend.stt import STT
 from backend.wake_word import build_wake_word
 from shared.protocol import (
     MSG_ACTION,
+    MSG_CANCEL,
+    MSG_PROGRESS,
     MSG_RESPONSE,
     MSG_STATUS,
+    MSG_TASK,
     MSG_TRANSCRIPT,
     make_message,
     validate_message,
@@ -103,6 +108,33 @@ app = FastAPI(title="Jarvis Backend (Mac)", version="1.0.0", lifespan=lifespan)
 ollama = OllamaClient()
 brain = Brain(ollama)
 stt = STT()
+
+HONORIFIC = os.environ.get("JARVIS_HONORIFIC", "sir")
+
+
+async def _emit_task_event(event: dict) -> None:
+    """Turn a task progress event into protocol messages for the Acer."""
+    payload = dict(event)
+    await broadcast(make_message(MSG_PROGRESS, **payload))
+
+
+async def _emit_task_action(payload: dict) -> None:
+    await broadcast(
+        make_message(
+            MSG_ACTION,
+            action=payload.get("action", ""),
+            params=payload.get("params", {}),
+            feedback=payload.get("feedback", ""),
+        )
+    )
+
+
+runner = taskmod.TaskRunner(
+    ollama=ollama,
+    emit=_emit_task_event,
+    emit_action=_emit_task_action,
+    honorific=HONORIFIC,
+)
 _clients: Set[WebSocket] = set()
 _loop: asyncio.AbstractEventLoop | None = None
 
@@ -137,6 +169,8 @@ def status_payload() -> dict:
         "wake": wake.status,
         "wake_mode": wake.mode,
         "wake_phrase": wake.phrase,
+        "web": webmod.status(),
+        "task_running": runner.running,
         "frontend_clients": len(_clients),
     }
 
@@ -152,8 +186,45 @@ async def broadcast(msg: dict) -> None:
 
 
 async def handle_text(text: str, source: str) -> None:
-    """Run one transcript/command through the brain and broadcast results."""
+    """
+    Run one transcript/command: multi-step task first, then brain.
+
+    Tasks are handled here (not in Brain) because they need to stream
+    progress to the Acer while they run — an acknowledgement, per-step
+    narration, then the report — which a blocking brain call cannot do.
+    """
+    text = (text or "").strip()
+    if not text:
+        return
+
     await broadcast(make_message(MSG_TRANSCRIPT, text=text, source=source))
+
+    if taskmod.is_cancel(text):
+        stopped = runner.cancel()
+        if stopped:
+            return
+        await broadcast(make_message(MSG_RESPONSE, text=f"Nothing to stop{HONORIFIC and ', ' + HONORIFIC}."))
+        return
+
+    plan = taskmod.plan_task(text)
+    if plan is not None:
+        if runner.running:
+            await broadcast(
+                make_message(
+                    MSG_RESPONSE,
+                    text=f"I'm still on the last one{HONORIFIC and ', ' + HONORIFIC} — say stop to interrupt me.",
+                )
+            )
+            return
+        task_id = runner.next_task_id()
+        await broadcast(
+            make_message(MSG_TASK, task_id=task_id, steps=[s.as_dict() for s in plan.steps])
+        )
+        await runner.run(plan, task_id=task_id)
+        # Stay open for a follow-up so commands can be given back-to-back.
+        _open_gate()
+        return
+
     result = await asyncio.to_thread(brain.handle, text)
     if result.action is not None:
         await broadcast(
@@ -251,6 +322,15 @@ async def command(body: CommandIn):
     return {"ok": True, "text": text}
 
 
+@app.post("/cancel")
+async def cancel():
+    """Stop whatever Jarvis is doing right now."""
+    stopped = runner.cancel()
+    if not stopped:
+        return {"ok": False, "error": "nothing running"}
+    return {"ok": True, "cancelled": True}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     s = status_payload()
@@ -258,7 +338,7 @@ async def index():
 <h1>Jarvis Backend — online</h1>
 <p>Mac LAN IP: <b>{s['mac_lan_ip']}</b> &middot; Port: <b>{s['port']}</b></p>
 <p>Ollama: {s['ollama']} ({s['ollama_model']}) &middot; STT: {s['stt']} &middot; Mic: {s['mic']}</p>
-<p>Wake word: <b>{s['wake']}</b></p>
+<p>Wake word: <b>{s['wake']}</b> &middot; Web: {s['web']}</p>
 <p>Frontend clients connected: {s['frontend_clients']}</p>
 <p>Acer frontend should connect to <code>ws://{s['mac_lan_ip']}:{s['port']}/ws</code></p>
 """
@@ -285,6 +365,8 @@ async def ws_endpoint(ws: WebSocket) -> None:
                 text = _clean_typed(str(data.get("text", "")))
                 if text:
                     asyncio.create_task(handle_text(text, "acer_ui"))
+            elif t == MSG_CANCEL:
+                runner.cancel()
             elif t == "ping":
                 await ws.send_json(make_message("pong"))
     except WebSocketDisconnect:

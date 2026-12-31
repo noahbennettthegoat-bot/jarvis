@@ -172,6 +172,39 @@ button.ghost {
 }
 button.ghost:hover { color: var(--cyan); border-color: var(--cyan-dim); }
 
+button.ghost.danger:hover { color: var(--bad); border-color: rgba(255, 92, 114, 0.5); }
+
+/* ---------- task progress ---------- */
+.line.ack { border-left-color: var(--cyan); color: var(--cyan); font-style: italic; }
+.line.ack::before { content: "JARVIS  "; font-size: 10.5px; letter-spacing: 0.16em; font-style: normal; }
+
+.line.step { border-left-color: var(--warn); color: var(--warn); font-size: 12.5px; }
+.line.step::before { content: "→  "; opacity: 0.8; }
+
+.line.cancelled { border-left-color: var(--warn); color: var(--warn); }
+
+.plan {
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--cyan-dim);
+  border-radius: 0 8px 8px 0;
+  background: rgba(10, 16, 24, 0.75);
+  padding: 9px 13px;
+  font-size: 12px;
+  color: var(--muted);
+  animation: fadein 0.22s ease;
+}
+.plan .plan-title {
+  color: var(--cyan-dim);
+  font-size: 10.5px;
+  letter-spacing: 0.16em;
+  margin-bottom: 5px;
+}
+.plan ol { margin: 0; padding-left: 18px; }
+.plan li { margin: 2px 0; color: var(--muted); transition: color 0.2s ease; }
+.plan li.active { color: var(--warn); }
+.plan li.done { color: var(--good); }
+.plan li.done::marker { content: "✓ "; }
+
 @media (max-width: 620px) {
   .hud { padding: 12px 12px 10px; }
   .brand h1 { font-size: 18px; letter-spacing: 0.2em; }

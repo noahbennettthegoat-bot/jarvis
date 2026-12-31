@@ -12,6 +12,15 @@ action     : {"type":"action","action":str,"params":dict,"feedback":str}
 status     : {"type":"status","backend":str,"ollama":str,"mic":str,"clients":int}
 ping/pong  : {"type":"ping"} / {"type":"pong"}
 error      : {"type":"error","message":str}
+
+Multi-step tasks (see backend/tasks.py)
+---------------------------------------
+task     : {"type":"task","task_id":str,"steps":[{"kind":str,"label":str}],
+            "ack":str}
+progress : {"type":"progress","task_id":str,"phase":"ack"|"step"|"done"|
+            "cancelled"|"error","index":int,"total":int,"text":str,
+            "speak":bool}
+cancel   : {"type":"cancel","task_id":str|None}   (client -> backend)
 """
 
 from __future__ import annotations
@@ -26,6 +35,9 @@ MSG_STATUS = "status"
 MSG_PING = "ping"
 MSG_PONG = "pong"
 MSG_ERROR = "error"
+MSG_TASK = "task"
+MSG_PROGRESS = "progress"
+MSG_CANCEL = "cancel"
 
 VALID_TYPES = {
     MSG_TRANSCRIPT,
@@ -35,6 +47,9 @@ VALID_TYPES = {
     MSG_PING,
     MSG_PONG,
     MSG_ERROR,
+    MSG_TASK,
+    MSG_PROGRESS,
+    MSG_CANCEL,
 }
 
 
@@ -59,5 +74,9 @@ def validate_message(msg: Any) -> bool:
     if t == MSG_RESPONSE and not isinstance(msg.get("text"), str):
         return False
     if t == MSG_ACTION and not isinstance(msg.get("action"), str):
+        return False
+    if t == MSG_PROGRESS and not isinstance(msg.get("text"), str):
+        return False
+    if t == MSG_TASK and not isinstance(msg.get("steps"), list):
         return False
     return True

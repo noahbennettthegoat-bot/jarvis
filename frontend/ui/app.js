@@ -5,6 +5,7 @@ const stream = document.getElementById("stream");
 const input = document.getElementById("input");
 const sendBtn = document.getElementById("send");
 const copyBtn = document.getElementById("copy");
+const stopBtn = document.getElementById("stop");
 const orb = document.getElementById("orb");
 const pillBackend = document.getElementById("pill-backend");
 const pillOllama = document.getElementById("pill-ollama");
@@ -16,6 +17,8 @@ const pillTts = document.getElementById("pill-tts");
 let ws = null;
 let reconnectDelay = 700;
 let lastReply = "";
+let planEl = null;       // the <div class="plan"> for the current task
+let planItems = [];      // its <li> elements
 let history = [];
 let historyIndex = -1;
 
@@ -76,6 +79,8 @@ function handle(msg) {
       break;
     }
     case "status": applyStatus(msg); break;
+    case "task": renderPlan(msg.steps || []); break;
+    case "progress": onProgress(msg); break;
     case "transcript": el("user", msg.text); break;
     case "action_result": {
       const label = msg.feedback || msg.action;
@@ -91,6 +96,65 @@ function handle(msg) {
       el("action bad", msg.message || "error");
       break;
   }
+}
+
+/* ---------- multi-step tasks ---------- */
+
+function renderPlan(steps) {
+  if (!steps.length) return;
+  planEl = document.createElement("div");
+  planEl.className = "plan";
+  const title = document.createElement("div");
+  title.className = "plan-title";
+  title.textContent = `PLAN · ${steps.length} STEP${steps.length > 1 ? "S" : ""}`;
+  const list = document.createElement("ol");
+  planItems = steps.map((label) => {
+    const li = document.createElement("li");
+    li.textContent = label;
+    list.appendChild(li);
+    return li;
+  });
+  planEl.appendChild(title);
+  planEl.appendChild(list);
+  stream.appendChild(planEl);
+  stream.scrollTop = stream.scrollHeight;
+}
+
+function markStep(index) {
+  planItems.forEach((li, i) => {
+    li.classList.toggle("done", i < index - 1);
+    li.classList.toggle("active", i === index - 1);
+  });
+  if (index >= planItems.length) {
+    planItems.forEach((li) => { li.classList.remove("active"); li.classList.add("done"); });
+  }
+}
+
+function onProgress(msg) {
+  const phase = msg.phase;
+  if (phase === "ack") {
+    el("ack", msg.text);
+  } else if (phase === "step") {
+    markStep(msg.index || 0);
+    el("step", `[${msg.index}/${msg.total}] ${msg.text}`);
+  } else if (phase === "done") {
+    markStep((msg.total || 0) + 1);
+    lastReply = msg.text || "";
+    el("jarvis", msg.text || "");
+    if (msg.details) renderSources(msg.details);
+  } else if (phase === "cancelled") {
+    el("cancelled", msg.text || "Stopped.");
+    if (planItems.length) planItems.forEach((li) => li.classList.remove("active"));
+  } else if (phase === "error") {
+    el("action bad", msg.text || "Task failed.");
+  }
+}
+
+function renderSources(details) {
+  const web = (details || []).find((d) => d.kind === "web_search" && d.ok);
+  if (!web || !web.results || !web.results.length) return;
+  const list = web.results.slice(0, 3).map((r) => `${r.title} — ${r.url}`).join("\n");
+  el("system", "Sources:\n" + list);
 }
 
 function applyStatus(s) {
@@ -153,6 +217,19 @@ input.addEventListener("keydown", (e) => {
     e.preventDefault();
     historyIndex = Math.min(history.length, historyIndex + 1);
     input.value = history[historyIndex] || "";
+  }
+});
+
+stopBtn.addEventListener("click", () => {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type: "cancel" }));
+  el("system", "Stop requested.");
+});
+
+/* Esc stops a running task, like Ctrl-C. */
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: "cancel" }));
   }
 });
 

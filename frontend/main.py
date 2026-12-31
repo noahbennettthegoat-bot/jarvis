@@ -30,7 +30,17 @@ from aiohttp import WSMsgType, web
 
 from frontend import action_engine, tts
 from frontend.client import BackendLink
-from shared.protocol import MSG_ACTION, MSG_ERROR, MSG_RESPONSE, MSG_STATUS, MSG_TRANSCRIPT
+from shared.protocol import (
+    MSG_ACTION,
+    MSG_CANCEL,
+    MSG_ERROR,
+    MSG_PROGRESS,
+    MSG_RESPONSE,
+    MSG_STATUS,
+    MSG_TASK,
+    MSG_TRANSCRIPT,
+    make_message,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("jarvis.frontend")
@@ -82,6 +92,31 @@ async def on_backend_event(msg: dict) -> None:
     if mtype == MSG_STATUS:
         _backend_status = msg
         await broadcast({"type": MSG_STATUS, **msg})
+        return
+
+    if mtype == MSG_TASK:
+        steps = [s.get("label", "") for s in msg.get("steps", [])]
+        log.info("task plan: %s", " -> ".join(steps))
+        await broadcast({"type": MSG_TASK, "steps": steps})
+        return
+
+    if mtype == MSG_PROGRESS:
+        phase = msg.get("phase", "step")
+        text = msg.get("text", "")
+        log.info("task[%s] %s: %s", msg.get("task_id"), phase, text)
+        await broadcast(
+            {
+                "type": MSG_PROGRESS,
+                "phase": phase,
+                "text": text,
+                "index": msg.get("index", 0),
+                "total": msg.get("total", 0),
+                "details": msg.get("details"),
+            }
+        )
+        # Ack, step narration, the report and "stopped" are all spoken here.
+        if SPEAK_REPLIES and msg.get("speak", True) and text:
+            await asyncio.to_thread(tts.speak, text)
         return
 
     if mtype == MSG_TRANSCRIPT:
@@ -168,6 +203,12 @@ async def command(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "queued": True})
 
 
+async def cancel(request: web.Request) -> web.Response:
+    """Stop the running task (UI button / curl)."""
+    ok = await app["link"].send(make_message(MSG_CANCEL))
+    return web.json_response({"ok": ok})
+
+
 async def ws_ui(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
@@ -183,6 +224,8 @@ async def ws_ui(request: web.Request) -> web.WebSocketResponse:
                 continue
             if data.get("type") == "command":
                 await app["link"].send_text(str(data.get("text", "")))
+            elif data.get("type") == MSG_CANCEL:
+                await app["link"].send(make_message(MSG_CANCEL))
             elif data.get("type") == "clipboard":
                 action_engine.execute("clipboard_set", {"text": _last_reply})
     finally:
@@ -213,6 +256,7 @@ def create_app() -> web.Application:
     application.router.add_get("/", index)
     application.router.add_get("/health", health)
     application.router.add_post("/command", command)
+    application.router.add_post("/cancel", cancel)
     application.router.add_get("/ws", ws_ui)
     application.router.add_static("/static", UI_DIR)
     application.on_startup.append(_startup)

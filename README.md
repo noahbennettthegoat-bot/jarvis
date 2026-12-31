@@ -33,6 +33,61 @@ breaks when it's not running.
 
 ---
 
+## Working back-to-back
+
+Ask for more than one thing and Jarvis acknowledges, does it, and reports back —
+then stays listening, so you can keep going without repeating the wake word.
+
+> **"Hey Jarvis, can you search the web and see what's the best current AI?"**
+>
+> *"Checking now, sir."*
+> *"Searching the web for best current AI, sir."*
+> *"Here's what I found, sir. GPT-5 leads most public benchmarks, with Claude and
+> Gemini within a few points… Top source: Frontier model roundup."*
+
+And it chains:
+
+> **"Hey Jarvis, open firefox and then search the web for AI news"**
+>
+> *"On it, sir."* → *"Opening firefox, sir."* → *"Searching the web for ai news, sir."* → report
+
+Say **"stop"**, **"cancel"**, **"never mind"** — or press **Esc** / the **Stop**
+button in the HUD — and it stops between steps and says *"Stopped, sir."*
+
+**How it decides:** planning is deterministic (regex + keyword rules, no model
+call), so plans are instant and predictable, and multi-step work still runs when
+Ollama is unavailable. The steps are shown in the HUD as a checklist that ticks
+off as they complete.
+
+Single commands stay ceremony-free — `"click"` or `"what time is it"` run
+directly with no "on it, sir" preamble.
+
+### Web search
+
+`"search the web for X"`, `"look up X online"`, `"google X"`, `"check the internet
+for X"` — Jarvis fetches real results and **summarises only those results**, so
+answers are grounded rather than invented. It tries:
+
+1. **SearxNG** — set `JARVIS_SEARX_URL=http://your-searx` (best: private, self-hosted, no rate limits)
+2. **DuckDuckGo** — the HTML endpoint, no API key, no account
+
+If the model is unavailable the report falls back to reading the top snippets
+verbatim. If the web is unreachable it says so and keeps local commands working.
+
+This is the **only** feature that leaves your LAN. Turn it off entirely with
+`JARVIS_WEB=0` (then "search the web" politely fails and everything else is
+unaffected).
+
+No internet handy? `python3 scripts/fake_searx.py` serves canned results so you
+can exercise the whole chain offline:
+
+```bash
+python3 scripts/fake_searx.py &
+JARVIS_SEARX_URL=http://127.0.0.1:8888 python3 -m backend.main
+```
+
+---
+
 ## "Hey Jarvis"
 
 Jarvis does not act on everything it hears. A command has to start with the wake
@@ -136,6 +191,15 @@ or type into the HUD (typed commands don't need the wake word).
 | `lock screen` | locks the Acer |
 | `what time is it`, `what day is today` | answered instantly |
 
+**Multi-step tasks** — acknowledge, work, report (see above)
+
+| Say | Does |
+|---|---|
+| `search the web for X` / `look up X online` / `google X` | searches, summaries what it found, cites the top source |
+| `open firefox and then search the web for X` | chains an action with a search |
+| `search the web for X then take a screenshot` | chains any steps in order |
+| `stop` / `cancel` / `never mind` | aborts the running task |
+
 Everything else goes to Ollama. If ask for computer control in a sentence
 ("can you move the mouse left a bit?"), the model can hand it back to the
 instant engine itself via an `ACTION:` line.
@@ -172,6 +236,11 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 | `JARVIS_UI_PORT` | `8081` | HUD port |
 | `JARVIS_SPEAK` | `1` | speak replies out loud |
 | `JARVIS_EXECUTE_ACTIONS` | `1` | set `0` for a dry run (log only) |
+| `JARVIS_SEARX_URL` | *(unset)* | SearxNG base URL — used instead of DuckDuckGo |
+| `JARVIS_WEB` | `1` | `0` disables all outbound web access |
+| `JARVIS_WEB_RESULTS` | `6` | how many results to collect |
+| `JARVIS_WEB_TIMEOUT` | `10` | seconds per web request |
+| `JARVIS_HONORIFIC` | `sir` | how Jarvis addresses you (`""` to drop it) |
 | `JARVIS_VOICE` | `en-us` | espeak voice |
 | `JARVIS_SPEECH_SPEED` | `165` | words per minute |
 
@@ -182,7 +251,7 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install pytest
-python -m pytest          # 64 tests, no network, no X11, no model needed
+python -m pytest          # 111 tests, no network, no X11, no model needed
 ```
 
 The suite covers the instant parser (including the "don't type a question
@@ -203,6 +272,9 @@ Whisper never runs before "Hey Jarvis" is heard.
 | `stt unavailable` | `pip install faster-whisper` (first run downloads ~75 MB) |
 | Cycle `Cannot open display` in action errors | Run the frontend *inside* the AntiX desktop session (`DISPLAY=:0`), not from a bare TTY or SSH |
 | Nothing is heard | Lower `MIC_ENERGY_THRESHOLD` to ~150; speak within ~2 m of the Mac |
+| "I couldn't reach the web, sir" | Check `curl -s localhost:8000/health` → `web`. No internet, or `JARVIS_WEB=0`; DuckDuckGo may also rate-limit — set `JARVIS_SEARX_URL` |
+| Web answers look pulled from thin air | They aren't: the model only sees retrieved snippets. If results are junk the answer will be too — try a more specific query |
+| Says "I'm still on the last one, sir" | A task is already running; say "stop" or wait for the report |
 | Says "Hey Jarvis", nothing happens | `curl localhost:8000/health` → read `wake_mode`. Lower `JARVIS_WAKE_THRESHOLD` to `0.35`; if it says `text`, install the detector: `pip install openwakeword onnxruntime` |
 | Fires when nobody asked | Raise `JARVIS_WAKE_THRESHOLD` to `0.6`–`0.7` |
 | Wake model won't download | Setup needs internet once; offline, Jarvis falls back to the text gate automatically |
