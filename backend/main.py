@@ -31,7 +31,17 @@ import time
 from contextlib import asynccontextmanager
 from typing import Set
 
+# Before any third-party import: hop into .venv-backend when started with the
+# system interpreter, so "python3 -m backend.main" works without activation.
+from shared.venv import bootstrap
+
+# Entry point only: never at import time (see shared/venv.bootstrap). Running
+# this module imports under uvicorn/tests must not swap the interpreter.
+if __name__ == "__main__":
+    bootstrap(".venv-backend", ("fastapi", "pydantic", "numpy"))
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
