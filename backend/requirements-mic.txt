@@ -1,0 +1,5 @@
+# Microphone capture. sounddevice is pure Python but needs the PortAudio
+# shared library at runtime:
+#     brew install portaudio        (builds from source on older macOS)
+# Without it the backend still runs — you just type instead of talking.
+sounddevice>=0.4.6

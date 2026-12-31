@@ -1,0 +1,4 @@
+# Speech-to-text. Pure-Python package; its binary deps (ctranslate2, av,
+# tokenizers) publish Intel-macOS wheels, so this works on an old Intel Mac.
+# ~75 MB model downloads on first use.
+faster-whisper>=1.0.0

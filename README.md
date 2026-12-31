@@ -364,7 +364,10 @@ signal that must not be.
 | HUD says `mac: offline` | Check the Mac is running `python3 -m backend.main` and that `curl http://<mac-ip>:8000/health` works from the Acer |
 | `ollama: offline` pill | `ollama serve`, then `ollama pull qwen2.5-coder:0.5b` |
 | Actions say `xdotool not installed` | Re-run `scripts/setup_acer.sh` |
-| `mic unavailable` | `brew install portaudio`, then reinstall requirements; grant mic permission in System Settings → Privacy |
+| `mic unavailable` | Needs PortAudio: `brew install portaudio`. Grant mic permission in System Settings → Privacy → Microphone |
+| Homebrew "not writable by your user" on macOS | `sudo chown -R $(whoami) /usr/local/lib /usr/local/share /usr/local/Cellar`, then re-run the installer |
+| Homebrew says "Tier 3" / no bottles (macOS 12 Intel) | Expected — it builds from source instead. `portaudio` is small and fine; **don't** `brew install ollama`, use https://ollama.com/download/mac |
+| No audio wake word on an Intel Mac | `onnxruntime` stopped shipping Intel-macOS wheels (and the last universal2 builds need macOS 13). Jarvis uses the text gate automatically — same behaviour, more CPU |
 | `stt unavailable` | `pip install faster-whisper` (first run downloads ~75 MB) |
 | Cycle `Cannot open display` in action errors | Run the frontend *inside* the AntiX desktop session (`DISPLAY=:0`), not from a bare TTY or SSH |
 | Nothing is heard | Check `curl -s localhost:8000/health` → `noise`; run `/calibrate` somewhere quiet, and lower `JARVIS_NOISE_MARGIN` to ~1.6 |
@@ -388,6 +391,10 @@ signal that must not be.
   port-forward it to the internet (there's no auth, by design — it's a personal
   appliance behind your router). The pairing code gets you connected, it does not
   secure the connection.
+* **Old Intel Macs degrade, they don't break.** On a 2017 Air running macOS 12,
+  Homebrew is Tier 3 and `onnxruntime` has no wheel. The installer installs what
+  works, reports what doesn't, and Jarvis runs with the text-gate wake word.
+  `scripts/setup_mac.sh` deliberately does not use `set -e` for this reason.
 * **Noise rejection has limits.** Rule-based DSP reliably drops fans, hum, hiss and
   keyboard clatter. Music or a TV with a human voice in it will get past the noise
   gate — that's what the wake word is for.

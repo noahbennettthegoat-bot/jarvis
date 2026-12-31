@@ -1,20 +1,13 @@
-# Jarvis backend — MacBook (Intel, 8 GB RAM)
-# Python 3.10+
-fastapi>=0.110
-uvicorn[standard]>=0.27
-pydantic>=2.5
-
-# Local speech-to-text (tiny model, CPU, int8) — ~75 MB model download
-faster-whisper>=1.0.0
-numpy>=1.24
-
-# Microphone capture (PortAudio)
-sounddevice>=0.4.6
-
-# Background-noise rejection (prebuilt wheels, no compiler needed).
-# Optional but strongly recommended — without it Jarvis uses DSP-only detection.
-webrtcvad-wheels>=2.0.14
-
-# "Hey Jarvis" wake word (pretrained openWakeWord model, ~1 MB, CPU)
-openwakeword>=0.6.0
-onnxruntime>=1.16
+# Jarvis backend — the MacBook side.
+# Split by concern so a failure in one optional group can't block the rest;
+# scripts/setup_mac.sh installs them one at a time and reports per group.
+#   -r requirements-core.txt    essential
+#   -r requirements-stt.txt     speech-to-text
+#   -r requirements-mic.txt     microphone (needs PortAudio)
+#   -r requirements-noise.txt   noise rejection
+#   -r requirements-wake.txt    audio wake word (optional; often unavailable on Intel macOS)
+-r requirements-core.txt
+-r requirements-stt.txt
+-r requirements-mic.txt
+-r requirements-noise.txt
+-r requirements-wake.txt
