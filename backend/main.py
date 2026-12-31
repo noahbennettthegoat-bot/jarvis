@@ -38,6 +38,8 @@ from pydantic import BaseModel
 from backend.audio_capture import MicListener
 from backend.brain import Brain
 from backend.ollama_client import OllamaClient
+from backend import discovery as discoverymod
+from backend import pairing as pairmod
 from backend import tasks as taskmod
 from backend import web as webmod
 from backend.stt import STT
@@ -81,16 +83,24 @@ def _close_gate() -> None:
 
 
 async def _startup() -> None:
-    global mic, _loop
+    global mic, _loop, discovery
     _loop = asyncio.get_running_loop()
     mic = MicListener(_on_utterance, _on_frame)
     if AUTO_MIC:
         mic.start()
 
+    # Let the other computer find us without typing an IP.
+    discovery = discoverymod.DiscoveryResponder(lan_ip(), PORT, DEVICE_NAME)
+    discovery.start()
+
+    print(pairmod.banner(pairing.code, lan_ip(), PORT), flush=True)
+
 
 async def _shutdown() -> None:
     if mic is not None:
         mic.stop()
+    if discovery is not None:
+        discovery.stop()
 
 
 @asynccontextmanager
@@ -127,6 +137,11 @@ async def _emit_task_action(payload: dict) -> None:
             feedback=payload.get("feedback", ""),
         )
     )
+
+
+pairing = pairmod.PairingManager()
+discovery: "discoverymod.DiscoveryResponder | None" = None
+DEVICE_NAME = os.environ.get("JARVIS_DEVICE_NAME") or socket.gethostname().split(".")[0]
 
 
 runner = taskmod.TaskRunner(
@@ -169,8 +184,11 @@ def status_payload() -> dict:
         "wake": wake.status,
         "wake_mode": wake.mode,
         "wake_phrase": wake.phrase,
+        "noise": mic.noise_status if mic else {},
         "web": webmod.status(),
         "task_running": runner.running,
+        "device_name": DEVICE_NAME,
+        "pairing_open": pairing.pairing_open,
         "frontend_clients": len(_clients),
     }
 
@@ -322,6 +340,57 @@ async def command(body: CommandIn):
     return {"ok": True, "text": text}
 
 
+@app.get("/pair/info")
+async def pair_info():
+    """What the other computer needs to pair with this Mac."""
+    return pairing.info(lan_ip(), PORT, DEVICE_NAME)
+
+
+class PairIn(BaseModel):
+    code: str
+    device: str = ""
+
+
+@app.post("/pair")
+async def pair(body: PairIn):
+    """
+    Exchange a pairing code for the WebSocket URL.
+
+    Called by ``python3 -m frontend.pair`` on the Acer.
+    """
+    if pairing.verify(body.code, body.device or DEVICE_NAME):
+        return {
+            "ok": True,
+            "ws_url": f"ws://{lan_ip()}:{PORT}/ws",
+            "host": lan_ip(),
+            "port": PORT,
+            "name": DEVICE_NAME,
+            "model": ollama.model,
+        }
+    return {
+        "ok": False,
+        "error": "wrong or expired code",
+        "remaining": max(0, pairing.max_attempts - pairing._attempts),
+    }
+
+
+@app.post("/pair/new")
+async def pair_new():
+    """Issue a fresh code and reopen pairing (prints in this terminal too)."""
+    code = pairing.reopen()
+    print(pairmod.banner(code, lan_ip(), PORT), flush=True)
+    return {"ok": True, "code": pairmod.format_code(code), "expires_in": pairing.expires_in}
+
+
+@app.post("/calibrate")
+async def calibrate():
+    """Re-learn the room's background noise (run this in a quiet moment)."""
+    if mic is None:
+        return {"ok": False, "error": "mic not started"}
+    mic.recalibrate()
+    return {"ok": True, "message": "recalibrating — stay quiet for two seconds"}
+
+
 @app.post("/cancel")
 async def cancel():
     """Stop whatever Jarvis is doing right now."""
@@ -341,6 +410,8 @@ async def index():
 <p>Wake word: <b>{s['wake']}</b> &middot; Web: {s['web']}</p>
 <p>Frontend clients connected: {s['frontend_clients']}</p>
 <p>Acer frontend should connect to <code>ws://{s['mac_lan_ip']}:{s['port']}/ws</code></p>
+<p>Pair a new computer: run <code>python3 -m frontend.pair</code> on it and use the
+code printed in this terminal.</p>
 """
 
 

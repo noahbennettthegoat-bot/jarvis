@@ -11,6 +11,10 @@ numpy>=1.24
 # Microphone capture (PortAudio)
 sounddevice>=0.4.6
 
+# Background-noise rejection (prebuilt wheels, no compiler needed).
+# Optional but strongly recommended — without it Jarvis uses DSP-only detection.
+webrtcvad-wheels>=2.0.14
+
 # "Hey Jarvis" wake word (pretrained openWakeWord model, ~1 MB, CPU)
 openwakeword>=0.6.0
 onnxruntime>=1.16

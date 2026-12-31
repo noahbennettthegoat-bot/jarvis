@@ -29,6 +29,7 @@ from typing import Set
 from aiohttp import WSMsgType, web
 
 from frontend import action_engine, tts
+from shared import config
 from frontend.client import BackendLink
 from shared.protocol import (
     MSG_ACTION,
@@ -45,7 +46,8 @@ from shared.protocol import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("jarvis.frontend")
 
-BACKEND_URL = os.environ.get("JARVIS_BACKEND", "ws://127.0.0.1:8000/ws")
+# A paired Mac (python3 -m frontend.pair) wins; env var overrides it.
+BACKEND_URL = os.environ.get("JARVIS_BACKEND") or config.backend_url()
 UI_PORT = int(os.environ.get("JARVIS_UI_PORT", "8081"))
 UI_HOST = os.environ.get("JARVIS_UI_HOST", "0.0.0.0")
 SPEAK_REPLIES = os.environ.get("JARVIS_SPEAK", "1") == "1"
@@ -243,6 +245,8 @@ async def _startup(application: web.Application) -> None:
     application["link"] = link
     application["link_task"] = asyncio.create_task(link.run())
     log.info("frontend UI on http://%s:%s  ->  backend %s", UI_HOST, UI_PORT, BACKEND_URL)
+    if not config.load().get("backend_url") and not os.environ.get("JARVIS_BACKEND"):
+        log.info("not paired yet — run `python3 -m frontend.pair` to find the Mac")
 
 
 async def _cleanup(application: web.Application) -> None:

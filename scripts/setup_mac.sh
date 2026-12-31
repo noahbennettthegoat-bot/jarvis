@@ -59,7 +59,11 @@ Your Mac's LAN IP (give it to the Acer):
 
 macOS will ask for Microphone permission on first run — allow it.
 
-Jarvis only acts when it hears "Hey Jarvis", e.g.:
+Jarvis ignores background noise (fans, keyboards, hum) and only acts when it
+hears "Hey Jarvis", e.g.:
     "Hey Jarvis, move the mouse to the top right"
     "Hey Jarvis, what's a Python decorator?"
+
+If the room noise changes, teach it the new baseline:
+    curl -X POST http://localhost:8000/calibrate
 EOF

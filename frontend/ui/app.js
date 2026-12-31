@@ -175,6 +175,13 @@ function applyStatus(s) {
   if (s.mic) {
     const ready = s.mic.includes("ready");
     setPill(pillMic, "mac mic: " + (ready ? "on" : "off"), ready ? "ok" : "warn");
+    const n = s.noise || {};
+    if (n.threshold) {
+      pillMic.title =
+        `Noise gate: floor ${n.noise_floor}, threshold ${n.threshold}` +
+        (n.rejected ? ` — ${n.rejected} background sound(s) ignored` : "") +
+        `\nLast: ${n.last_reject || "—"}`;
+    }
   }
   if (s.wake_mode) {
     const phrase = s.wake_phrase || "hey jarvis";

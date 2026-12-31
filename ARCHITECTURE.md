@@ -29,6 +29,50 @@ talk over plain local WiFi (no cloud, no accounts, nothing leaves the LAN).
 The Mac never needs to see the Acer's desktop, and the Acer never needs to run a
 model. If either half dies, the other degrades instead of crashing.
 
+## Noise gate
+
+The mic feeds a layered speech detector (`backend/vad.py`) before anything else
+sees audio. It exists because a single energy threshold treats a fan as speech.
+
+| Layer | Question | Signal it uses |
+|---|---|---|
+| Adaptive floor | is this louder than the room? | EMA of non-speech frame RMS, calibrated 1.5 s at boot |
+| Noise shape | does it look like noise? | zero-crossing rate, spectral flatness, energy above 2 kHz |
+| Voicing | is a human making it? | autocorrelation peak at 70–400 Hz |
+| Stationarity | is it *moving* like speech? | coefficient of variation of frame RMS over the segment |
+
+Plus WebRTC VAD as a veto (it is not trusted as a vote — it calls loud broadband
+noise "speech"). Onset uses a sliding window, not consecutive frames, because
+syllables dip. The 700 ms hangover that ends an utterance is trimmed back to a
+200 ms tail so padding doesn't dilute the speech ratio.
+
+```
+mic ──► on_frame ──────────────────────────────► wake word (sees everything)
+     └─► VoiceGate.is_voiced ──► UtteranceSegmenter ──► STT ──► brain
+                │                        │
+         (adaptive floor,          reject: too short / mostly silent /
+          noise shape,             stationary machine noise
+          voicing)                 accept: trimmed speech + 300 ms pre-roll
+```
+
+## Setup and pairing
+
+```
+install.sh ──► "which computer is this?" (default: last role from config.json)
+           ──► role-specific install
+           ──► remember role ──► start
+
+backend: prints a 6-char code (single-use, 15 min TTL, rotates after 8 misses)
+         answers UDP :8099 broadcasts
+
+frontend: frontend.pair ──► UDP discover ──► POST /pair {code} ──► ws_url
+                        ──► ~/.config/jarvis/config.json ──► main.py reads it
+```
+
+`shared/config.py` is the memory: role, paired Mac, timestamps. That's what makes
+"default to the last machine to use it" work, and why a paired frontend needs no
+arguments to start.
+
 ## The wake word gate
 
 Nothing reaches the AI or the action engine until the user addresses Jarvis.
@@ -168,6 +212,8 @@ so a stray frame can never crash a side.
 | Ollama not running | Instant actions keep working; AI replies with a friendly "brain unreachable" line |
 | Mac WiFi drops | Acer retries with exponential backoff (1 s → 15 s), UI shows `mac: offline` |
 | No mic / no Whisper | Backend still serves; typed input from the Acer UI works |
+| Noisy room | `/calibrate` re-learns the floor; `JARVIS_NOISE_MARGIN` tunes strictness |
+| Broadcast blocked | `python3 -m frontend.pair --host <mac-ip>` |
 | Wake model won't download | Falls back to the text gate automatically; `wake_mode` reports `text` |
 | Web unreachable / disabled | Task reports "couldn't reach the web"; local commands unaffected |
 | Ollama down mid-task | Report falls back to verbatim snippets — still grounded |
@@ -197,6 +243,9 @@ backend/            runs on the Mac
   tasks.py          multi-step planner + runner (ack, steps, report, cancel)
   web.py            search + page fetch + grounded summarisation (LAN's only exit)
   wake_word.py      "hey jarvis": openWakeWord ONNX + text-gate fallback
+  vad.py            noise gate: adaptive floor, noise shape, voicing, stationarity
+  pairing.py        6-char pairing codes (single-use, TTL, rotate on misses)
+  discovery.py      UDP :8099 discovery responder
   stt.py            faster-whisper tiny (graceful if missing)
   audio_capture.py  mic + energy VAD, utterances → STT
 
@@ -208,10 +257,14 @@ frontend/           runs on the Acer
   ui/               index.html, style.css, app.js (the HUD)
 
 shared/protocol.py  the wire contract both halves import
+shared/config.py    ~/.config/jarvis/config.json — role + paired Mac
+
+install.sh          the one command: asks which device, installs, pairs, starts
+frontend/pair.py    UDP discovery + code entry (python3 -m frontend.pair)
 
 actions/parser.py   instant command parsing (used by both sides)
 
 scripts/            setup_mac.sh, setup_acer.sh, find_mac_ip.sh,
                     fake_searx.py (offline search provider)
-tests/              111 tests, no network required
+tests/              146 tests, no network required
 ```

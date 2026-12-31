@@ -33,6 +33,111 @@ breaks when it's not running.
 
 ---
 
+## Install — one command
+
+On **each** machine:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/noahbennettthegoat-bot/jarvis/main/install.sh | bash
+```
+
+It asks one question — *"Which computer is this?"* — and **defaults to whatever
+this machine was last used as**, so re-running it is a no-op update:
+
+```
+   1) MacBook        — the brain: microphone, speech-to-text, AI model, pairing code
+   2) Acer / other   — the hands and voice: speakers, screen, mouse/keyboard control
+```
+
+Then it installs everything for that role and starts Jarvis.
+
+### Pairing — a code on the Mac, typed on the other computer
+
+No IP addresses to copy. The Mac prints a box in its terminal:
+
+```
+  ╭──────────────────────────────────────╮
+  │ JARVIS PAIRING CODE                  │
+  │                                      │
+  │ 8K8-ETY                              │
+  │                                      │
+  │ On the Acer / other computer, run:   │
+  │     python3 -m frontend.pair         │
+  │ and type this code when it asks.     │
+  ╰──────────────────────────────────────╯
+```
+
+On the Acer, `python3 -m frontend.pair` **finds the Mac by itself** (UDP
+broadcast on port 8099) and asks for that code. If it succeeds it saves the
+address to `~/.config/jarvis/config.json` and never asks again:
+
+```
+✓ Paired.
+  Mac      : macbook
+  Backend  : ws://192.168.1.23:8000/ws
+  Model    : qwen2.5-coder:0.5b
+  Saved to : ~/.config/jarvis/config.json
+```
+
+Codes are 6 characters, single-use, expire after 15 minutes, and rotate after
+8 wrong guesses. Alphabet skips `0/O/1/I/L` because you're reading one screen
+and typing on another.
+
+Lost the code? `curl -X POST http://localhost:8000/pair/new` in the Mac's
+terminal prints a fresh one. Broadcast blocked on your router?
+
+```bash
+python3 -m frontend.pair --host 192.168.1.23   # skip discovery, use the IP
+python3 -m frontend.pair --list                # see what's on the network
+```
+
+> **Pairing is convenience, not security.** It saves you typing an IP; it is not
+> authentication. Don't expose the backend to the internet.
+
+### Installer flags
+
+| Flag | Effect |
+|---|---|
+| `--role backend\|frontend` | skip the question |
+| `--yes` | take defaults, no prompts |
+| `--no-start` | install only |
+| `--dry-run` | show what it would do, change nothing |
+
+---
+
+## Ignoring background noise
+
+Jarvis doesn't transcribe everything the mic hears. Each 30 ms frame has to get
+past four layers before it counts as someone talking — no model, no network:
+
+| Layer | Rejects | Measured separation |
+|---|---|---|
+| **Adaptive noise floor** — learned in the first 1.5 s, tracked continuously | fans, A/C, mains hum, hiss | floor auto-adjusts if the room changes |
+| **Noise-shape test** — zero-crossing rate + spectral flatness | hiss, static, keyboard clatter | hiss ZCR ≈ 0.50, flatness ≈ 0.85 vs speech ≈ 0.01 / 0.00 |
+| **Voicing test** — autocorrelation in the 70–400 Hz pitch range | broadband noise, clatter | speech pitch strength ≈ 0.7 |
+| **Stationarity test** — loudness must modulate at the syllable rate | hums, tones, machinery | a 440 Hz tone has CV ≈ 0.004; speech ≈ 0.65 |
+
+Plus WebRTC's VAD as a veto when `webrtcvad-wheels` is installed, and a 300 ms
+pre-roll so the first syllable is never clipped. Onset is judged over a sliding
+window rather than run-of-consecutive-frames, because real speech dips between
+syllables.
+
+**What it can't do:** reliably reject music or a TV with a human voice in it.
+Nothing rule-based can. That's the wake word's job — Jarvis still won't act
+unless it hears "Hey Jarvis".
+
+The room changed? Teach it the new baseline:
+
+```bash
+curl -X POST http://localhost:8000/calibrate     # stay quiet for two seconds
+curl -s http://localhost:8000/health | grep -A5 noise
+```
+
+Knobs: `JARVIS_NOISE_MARGIN` (2.2), `JARVIS_MIN_SPEECH_SECONDS` (0.25),
+`JARVIS_HANGOVER_MS` (700), `JARVIS_VAD_AGGRESSIVENESS` (2).
+
+---
+
 ## Working back-to-back
 
 Ask for more than one thing and Jarvis acknowledges, does it, and reports back —
@@ -131,44 +236,19 @@ Tuning (backend env vars):
 
 ---
 
-## Quick start
-
-### 1. MacBook — backend
+## Manual start (if you skipped the installer)
 
 ```bash
-git clone <this repo> jarvis && cd jarvis
-bash scripts/setup_mac.sh
-source .venv-backend/bin/activate
-python3 -m backend.main
+# Mac
+source .venv-backend/bin/activate && python3 -m backend.main
+
+# Acer
+source .venv-frontend/bin/activate && python3 -m frontend.main
+# → HUD at http://localhost:8081
 ```
 
-Then find the address to give the Acer:
-
-```bash
-bash scripts/find_mac_ip.sh
-# Mac LAN IP : 192.168.1.23
-# WebSocket  : ws://192.168.1.23:8000/ws
-```
-
-macOS will ask for **Microphone** permission the first time — allow it.
-If Ollama isn't running yet: `ollama serve` in another terminal, and
-`ollama pull qwen2.5-coder:0.5b` once.
-
-Check it: `curl http://localhost:8000/health`
-
-### 2. Acer — frontend
-
-```bash
-bash scripts/setup_acer.sh
-source .venv-frontend/bin/activate
-JARVIS_BACKEND=ws://192.168.1.23:8000/ws python3 -m frontend.main
-```
-
-Then open **http://localhost:8081** on the Acer (or `http://<acer-ip>:8081` from
-anything else on the WiFi).
-
-That's it. Say ***"Hey Jarvis, move the mouse to the top right"*** near the Mac,
-or type into the HUD (typed commands don't need the wake word).
+Both halves read `~/.config/jarvis/config.json`, so once paired neither needs an
+IP address or any env vars. `JARVIS_BACKEND=ws://…` still overrides.
 
 ---
 
@@ -221,8 +301,10 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 | `OLLAMA_MODEL` | `qwen2.5-coder:0.5b` | model name |
 | `WHISPER_MODEL` | `tiny` | `tiny` / `base` / `small` |
 | `WHISPER_LANGUAGE` | `en` | STT language |
-| `MIC_ENERGY_THRESHOLD` | `300` | VAD sensitivity (raise in a noisy room) |
-| `MIC_SILENCE_SECONDS` | `0.8` | pause that ends an utterance |
+| `JARVIS_NOISE_MARGIN` | `2.2` | how far above the noise floor a frame must be |
+| `JARVIS_MIN_SPEECH_SECONDS` | `0.25` | shortest accepted utterance |
+| `JARVIS_HANGOVER_MS` | `700` | silence that ends an utterance |
+| `JARVIS_VAD_AGGRESSIVENESS` | `2` | WebRTC VAD strictness (0–3) |
 | `JARVIS_WAKE_WORD` | `hey jarvis` | wake phrase |
 | `JARVIS_WAKE_MODE` | `auto` | `auto` / `audio` / `text` / `off` |
 | `JARVIS_WAKE_THRESHOLD` | `0.5` | wake-word score cutoff |
@@ -251,13 +333,16 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install pytest
-python -m pytest          # 111 tests, no network, no X11, no model needed
+python -m pytest          # 146 tests, no network, no X11, no model needed
 ```
 
 The suite covers the instant parser (including the "don't type a question
 literally" traps), the wire protocol, the action registry (every action the
-parser can emit must have an executor), and the wake-word gate — including that
-Whisper never runs before "Hey Jarvis" is heard.
+parser can emit must have an executor), the wake-word gate (Whisper never runs
+before "Hey Jarvis"), the task planner and runner, web result parsing, pairing
+and discovery over real UDP, and the noise gate — fed synthetic hiss, fan hum, a
+pure tone and keyboard clatter that must all be ignored, and a voiced-speech
+signal that must not be.
 
 ---
 
@@ -271,7 +356,10 @@ Whisper never runs before "Hey Jarvis" is heard.
 | `mic unavailable` | `brew install portaudio`, then reinstall requirements; grant mic permission in System Settings → Privacy |
 | `stt unavailable` | `pip install faster-whisper` (first run downloads ~75 MB) |
 | Cycle `Cannot open display` in action errors | Run the frontend *inside* the AntiX desktop session (`DISPLAY=:0`), not from a bare TTY or SSH |
-| Nothing is heard | Lower `MIC_ENERGY_THRESHOLD` to ~150; speak within ~2 m of the Mac |
+| Nothing is heard | Check `curl -s localhost:8000/health` → `noise`; run `/calibrate` somewhere quiet, and lower `JARVIS_NOISE_MARGIN` to ~1.6 |
+| Clicks/fans still trigger it | `pip install webrtcvad-wheels`, then `POST /calibrate` |
+| "Couldn't find a Jarvis backend" | Same WiFi? Router blocking broadcast? Use `python3 -m frontend.pair --host <mac-ip>` |
+| "wrong or expired code" | Codes are single-use and last 15 min — `curl -X POST localhost:8000/pair/new` for a new one |
 | "I couldn't reach the web, sir" | Check `curl -s localhost:8000/health` → `web`. No internet, or `JARVIS_WEB=0`; DuckDuckGo may also rate-limit — set `JARVIS_SEARX_URL` |
 | Web answers look pulled from thin air | They aren't: the model only sees retrieved snippets. If results are junk the answer will be too — try a more specific query |
 | Says "I'm still on the last one, sir" | A task is already running; say "stop" or wait for the report |
@@ -286,7 +374,11 @@ Whisper never runs before "Hey Jarvis" is heard.
   Wayland is not supported.
 * **Same LAN required.** Everything is plain `ws://` on your local network; don't
   port-forward it to the internet (there's no auth, by design — it's a personal
-  appliance behind your router).
+  appliance behind your router). The pairing code gets you connected, it does not
+  secure the connection.
+* **Noise rejection has limits.** Rule-based DSP reliably drops fans, hum, hiss and
+  keyboard clatter. Music or a TV with a human voice in it will get past the noise
+  gate — that's what the wake word is for.
 * **Wake word is required.** Jarvis only acts after hearing **"Hey Jarvis"**
   (unless you set `JARVIS_WAKE_MODE=off` on purpose). The Mac does listen
   continuously, but nothing is transcribed or executed until the phrase fires.
