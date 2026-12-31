@@ -152,6 +152,64 @@ def test_saved_role_is_offered_as_the_default(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Self-update: a cached script must hand off to the checkout
+# ---------------------------------------------------------------------------
+
+
+def test_piped_run_hands_off_to_the_checkout_copy(tmp_path):
+    """
+    GitHub's raw CDN can serve a stale install.sh while `git clone` gets the
+    truth. The piped copy must therefore re-run the copy it just cloned.
+    """
+    result = subprocess.run(
+        ["bash", "-s", "--", "--dry-run"],
+        input=TEXT,
+        capture_output=True,
+        text=True,
+        cwd=str(SCRIPT.parent),
+        env={**os.environ, "JARVIS_CONFIG_DIR": str(tmp_path / "c")},
+        timeout=120,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert "switching to the installer in the checkout" in out
+    assert out.count("switching to the installer") == 1, "re-exec must not loop"
+
+
+def test_running_the_checkout_copy_does_not_hand_off(tmp_path):
+    result = subprocess.run(
+        ["bash", str(SCRIPT), "--dry-run"],
+        capture_output=True,
+        text=True,
+        cwd=str(SCRIPT.parent),
+        env={**os.environ, "JARVIS_CONFIG_DIR": str(tmp_path / "c")},
+        timeout=120,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert "switching to the installer in the checkout" not in out
+
+
+def test_bootstrap_guard_env_stops_recursion(tmp_path):
+    result = subprocess.run(
+        ["bash", "-s", "--", "--dry-run"],
+        input=TEXT,
+        capture_output=True,
+        text=True,
+        cwd=str(SCRIPT.parent),
+        env={
+            **os.environ,
+            "JARVIS_CONFIG_DIR": str(tmp_path / "c"),
+            "JARVIS_BOOTSTRAPPED": "1",
+        },
+        timeout=120,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert "switching to the installer" not in out
+
+
+# ---------------------------------------------------------------------------
 # The device question, under a strictly POSIX shell
 # ---------------------------------------------------------------------------
 

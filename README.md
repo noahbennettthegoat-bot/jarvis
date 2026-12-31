@@ -369,6 +369,7 @@ signal that must not be.
 | Cycle `Cannot open display` in action errors | Run the frontend *inside* the AntiX desktop session (`DISPLAY=:0`), not from a bare TTY or SSH |
 | Nothing is heard | Check `curl -s localhost:8000/health` → `noise`; run `/calibrate` somewhere quiet, and lower `JARVIS_NOISE_MARGIN` to ~1.6 |
 | Clicks/fans still trigger it | `pip install webrtcvad-wheels`, then `POST /calibrate` |
+| `bad substitution` on macOS | GitHub's raw CDN briefly caches `install.sh`. Your clone is fine — run it directly: `bash ~/jarvis/install.sh` |
 | "Couldn't find a Jarvis backend" | Same WiFi? Router blocking broadcast? Use `python3 -m frontend.pair --host <mac-ip>` |
 | "wrong or expired code" | Codes are single-use and last 15 min — `curl -X POST localhost:8000/pair/new` for a new one |
 | "I couldn't reach the web, sir" | Check `curl -s localhost:8000/health` → `web`. No internet, or `JARVIS_WEB=0`; DuckDuckGo may also rate-limit — set `JARVIS_SEARX_URL` |
