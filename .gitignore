@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Env / secrets
+.env
+.env.local
+
+# Logs & runtime
+*.log
+logs/
+pids/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Screenshots taken by the action engine
+Pictures/
+*.png.tmp
