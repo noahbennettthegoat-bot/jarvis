@@ -364,6 +364,7 @@ signal that must not be.
 | HUD says `mac: offline` | Check the Mac is running `python3 -m backend.main` and that `curl http://<mac-ip>:8000/health` works from the Acer |
 | `ollama: offline` pill | `ollama serve`, then `ollama pull qwen2.5-coder:0.5b` |
 | Actions say `xdotool not installed` | Re-run `scripts/setup_acer.sh` |
+| `ModuleNotFoundError: No module named 'aiohttp'` (or `fastapi`) | Historically: you ran the system `python3` instead of the project venv. Both entry points now detect this and re-exec into `.venv-frontend`/`.venv-backend` automatically. If the venv itself is missing, re-run `bash scripts/setup_acer.sh` (or `setup_mac.sh`). Opt out with `JARVIS_NO_VENV=1` |
 | `mic unavailable` | Needs PortAudio: `brew install portaudio`. Grant mic permission in System Settings → Privacy → Microphone |
 | Homebrew "not writable by your user" on macOS | `sudo chown -R $(whoami) /usr/local/lib /usr/local/share /usr/local/Cellar`, then re-run the installer |
 | Homebrew says "Tier 3" / no bottles (macOS 12 Intel) | Expected — it builds from source instead. `portaudio` is small and fine; **don't** `brew install ollama`, use https://ollama.com/download/mac |

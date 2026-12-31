@@ -26,6 +26,15 @@ import logging
 import os
 from typing import Set
 
+# Before any third-party import: hop into .venv-frontend if we were started
+# with the system interpreter (a plain "python3 -m frontend.main" otherwise
+# dies on the aiohttp import with no hint about the venv).
+from shared.venv import bootstrap
+
+# Entry point only: never at import time (see shared/venv.bootstrap).
+if __name__ == "__main__":
+    bootstrap(".venv-frontend", ("aiohttp", "websockets"))
+
 from aiohttp import WSMsgType, web
 
 from frontend import action_engine, tts
