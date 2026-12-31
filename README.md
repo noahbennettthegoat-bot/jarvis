@@ -51,6 +51,17 @@ this machine was last used as**, so re-running it is a no-op update:
 
 Then it installs everything for that role and starts Jarvis.
 
+Piped like that there's no terminal for the script to prompt on, so it takes the
+platform default — MacBook on macOS, Acer on Linux. Say it explicitly if you want
+otherwise:
+
+```bash
+… | bash -s -- --role frontend
+```
+
+The script is POSIX-friendly on purpose: macOS still ships bash 3.2, and
+`tests/test_install_script.py` fails the build if bash 4-only syntax creeps in.
+
 ### Pairing — a code on the Mac, typed on the other computer
 
 No IP addresses to copy. The Mac prints a box in its terminal:
