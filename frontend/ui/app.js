@@ -10,6 +10,7 @@ const pillBackend = document.getElementById("pill-backend");
 const pillOllama = document.getElementById("pill-ollama");
 const pillStt = document.getElementById("pill-stt");
 const pillMic = document.getElementById("pill-mic");
+const pillWake = document.getElementById("pill-wake");
 const pillTts = document.getElementById("pill-tts");
 
 let ws = null;
@@ -110,6 +111,18 @@ function applyStatus(s) {
   if (s.mic) {
     const ready = s.mic.includes("ready");
     setPill(pillMic, "mac mic: " + (ready ? "on" : "off"), ready ? "ok" : "warn");
+  }
+  if (s.wake_mode) {
+    const phrase = s.wake_phrase || "hey jarvis";
+    const level = s.wake_mode === "audio" ? "ok" : s.wake_mode === "text" ? "warn" : "bad";
+    pillWake.textContent = `wake: "${phrase}"`;
+    pillWake.className = "pill " + level;
+    pillWake.title =
+      s.wake_mode === "audio"
+        ? "Audio wake-word detector active — say it to start a command"
+        : s.wake_mode === "text"
+        ? "Text gate — transcripts are checked for the phrase (install openwakeword for the audio detector)"
+        : "Wake word disabled — Jarvis listens to everything";
   }
 }
 

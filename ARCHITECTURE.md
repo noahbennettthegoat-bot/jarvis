@@ -9,7 +9,8 @@ talk over plain local WiFi (no cloud, no accounts, nothing leaves the LAN).
 │  = BACKEND                  │                                    │  = FRONTEND                  │
 │                             │                                    │                              │
 │  🎤 built-in mic            │   transcript ────────────────►     │  🔊 speakers (espeak-ng)     │
-│  📝 Whisper STT (tiny)      │   action  ───────────────────►     │  🖥️  web UI  :8081           │
+│  👂 "Hey Jarvis" wake word  │   action  ───────────────────►     │  🖥️  web UI  :8081           │
+│  📝 Whisper STT (tiny)      │   response ◄─────────────────      │                              │
 │  🧠 Ollama qwen2.5-coder:0.5b│   response ◄─────────────────      │  ⚡ instant action engine     │
 │  🔀 brain: route or ask     │   status/ping/pong                 │     (xdotool / wmctrl / …)   │
 └─────────────────────────────┘                                    └──────────────────────────────┘
@@ -27,6 +28,32 @@ talk over plain local WiFi (no cloud, no accounts, nothing leaves the LAN).
 
 The Mac never needs to see the Acer's desktop, and the Acer never needs to run a
 model. If either half dies, the other degrades instead of crashing.
+
+## The wake word gate
+
+Nothing reaches the AI or the action engine until the user addresses Jarvis.
+
+```
+mic ──► on_frame (every 30 ms) ──► WakeWord.feed()  ──► 80 ms ONNX frames
+                                          │
+                                    score >= 0.5
+                                          ▼
+                                    gate opens (10 s)
+                                          ▼
+             on_utterance ──► Whisper ──► strip "hey jarvis" ──► brain
+```
+
+* **`audio` mode** — openWakeWord's pretrained `hey_jarvis` model scores each
+  80 ms frame. While the gate is closed the utterance is dropped **before**
+  Whisper runs, so idle listening costs a couple of milliseconds of ONNX
+  inference per frame and nothing else.
+* **`text` mode** — if the ONNX model can't load, transcripts are checked for the
+  phrase instead. Same experience, more CPU.
+* Saying just "Hey Jarvis" opens the gate without a command so a follow-up
+  sentence ("…take a screenshot") still works for `JARVIS_WAKE_GATE` seconds.
+* One wake → one command; the gate closes as soon as an utterance is handled.
+* Typed input (HUD / `POST /command`) bypasses the gate — typing is already intent.
+* `WakeWord.strip()` removes the phrase, so the brain only sees the command.
 
 ## The two speeds
 
@@ -102,6 +129,7 @@ so a stray frame can never crash a side.
 | Ollama not running | Instant actions keep working; AI replies with a friendly "brain unreachable" line |
 | Mac WiFi drops | Acer retries with exponential backoff (1 s → 15 s), UI shows `mac: offline` |
 | No mic / no Whisper | Backend still serves; typed input from the Acer UI works |
+| Wake model won't download | Falls back to the text gate automatically; `wake_mode` reports `text` |
 | `xdotool` missing | Action returns `(False, "xdotool not installed")`; UI shows it in red, nothing crashes |
 | No TTS engine | Replies still appear as text |
 | Unknown action name | `execute()` returns an error instead of raising |
@@ -111,11 +139,12 @@ so a stray frame can never crash a side.
 | Component | Approx. RAM |
 |---|---|
 | Ollama + qwen2.5-coder:0.5b (4-bit) | ~0.6–1.0 GB |
+| openWakeWord `hey_jarvis` (ONNX) | ~0.05 GB |
 | faster-whisper tiny (int8, CPU) | ~0.3 GB |
 | FastAPI + Python | ~0.1 GB |
 
-Comfortable, with room to spare. Bumping the model to `qwen2.5-coder:1.5b` still
-fits and is noticeably smarter if you want it.
+Comfortable, with room to spare. The model is **`qwen2.5-coder:0.5b`** by design —
+it leaves headroom for Whisper and the wake-word model on the same 8 GB machine.
 
 ## Files
 
@@ -124,6 +153,7 @@ backend/            runs on the Mac
   main.py           FastAPI: /health /status /command /ws
   brain.py          routing: instant engine first, then Ollama
   ollama_client.py  stdlib HTTP client for Ollama
+  wake_word.py      "hey jarvis": openWakeWord ONNX + text-gate fallback
   stt.py            faster-whisper tiny (graceful if missing)
   audio_capture.py  mic + energy VAD, utterances → STT
 
@@ -139,5 +169,5 @@ shared/protocol.py  the wire contract both halves import
 actions/parser.py   instant command parsing (used by both sides)
 
 scripts/            setup_mac.sh, setup_acer.sh, find_mac_ip.sh
-tests/              36 tests, no network required
+tests/              64 tests, no network required
 ```

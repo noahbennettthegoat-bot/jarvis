@@ -28,6 +28,16 @@ echo "==> Installing Python deps"
 pip install --quiet --upgrade pip
 pip install --quiet -r backend/requirements.txt
 
+echo "==> Fetching the 'hey jarvis' wake-word model (once, ~1 MB)"
+python3 - <<'PYEOF' || echo "!! Wake-word download failed — Jarvis will fall back to text-gate detection"
+try:
+    from openwakeword.utils import download_models
+    download_models(model_names=["hey_jarvis"])
+    print("    wake word model ready: hey_jarvis")
+except Exception as exc:
+    print("    skipped:", exc)
+PYEOF
+
 echo "==> Pulling the local model (qwen2.5-coder:0.5b, ~400 MB)"
 if command -v ollama >/dev/null 2>&1; then
   (ollama serve >/dev/null 2>&1 &) || true
@@ -48,4 +58,8 @@ Your Mac's LAN IP (give it to the Acer):
     ipconfig getifaddr en0
 
 macOS will ask for Microphone permission on first run — allow it.
+
+Jarvis only acts when it hears "Hey Jarvis", e.g.:
+    "Hey Jarvis, move the mouse to the top right"
+    "Hey Jarvis, what's a Python decorator?"
 EOF

@@ -30,12 +30,19 @@ class MicListener:
     Background mic listener.
 
     ``on_utterance(pcm_bytes)`` is called with 16-bit PCM bytes for
-    each detected utterance. Runs on its own thread; call
-    :meth:`start` / :meth:`stop`.
+    each detected utterance. ``on_frame(pcm_bytes)``, if given, is
+    called for *every* 30 ms frame — that's the feed for the wake-word
+    detector, which needs continuous audio, not just speech.
+    Runs on its own thread; call :meth:`start` / :meth:`stop`.
     """
 
-    def __init__(self, on_utterance: Callable[[bytes], None]):
+    def __init__(
+        self,
+        on_utterance: Callable[[bytes], None],
+        on_frame: Optional[Callable[[bytes], None]] = None,
+    ):
         self.on_utterance = on_utterance
+        self.on_frame = on_frame
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
         self._available = False
@@ -92,6 +99,12 @@ class MicListener:
         def callback(indata, frames, time_info, status):
             nonlocal speaking, silence_frames, speech_frames
             pcm = (indata[:, 0] * 32767).astype(np.int16).tobytes()
+            # Wake-word detector always sees the raw stream, speaking or not.
+            if self.on_frame is not None:
+                try:
+                    self.on_frame(pcm)
+                except Exception:
+                    pass
             energy = float(np.abs(indata[:, 0]).mean() * 32767)
             if energy > ENERGY_THRESHOLD:
                 speaking = True

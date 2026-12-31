@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import time
 from contextlib import asynccontextmanager
 from typing import Set
 
@@ -38,6 +39,7 @@ from backend.audio_capture import MicListener
 from backend.brain import Brain
 from backend.ollama_client import OllamaClient
 from backend.stt import STT
+from backend.wake_word import build_wake_word
 from shared.protocol import (
     MSG_ACTION,
     MSG_RESPONSE,
@@ -53,11 +55,30 @@ AUTO_MIC = os.environ.get("JARVIS_AUTO_MIC", "1") == "1"
 
 mic: MicListener | None = None
 
+# "Hey Jarvis" gate -------------------------------------------------------
+WAKE_GATE_SECONDS = float(os.environ.get("JARVIS_WAKE_GATE", "10"))
+wake = build_wake_word()
+_gate_until = 0.0  # monotonic deadline; 0 == closed
+
+
+def _gate_open() -> bool:
+    return time.monotonic() < _gate_until
+
+
+def _open_gate() -> None:
+    global _gate_until
+    _gate_until = time.monotonic() + WAKE_GATE_SECONDS
+
+
+def _close_gate() -> None:
+    global _gate_until
+    _gate_until = 0.0
+
 
 async def _startup() -> None:
     global mic, _loop
     _loop = asyncio.get_running_loop()
-    mic = MicListener(_on_utterance)
+    mic = MicListener(_on_utterance, _on_frame)
     if AUTO_MIC:
         mic.start()
 
@@ -113,6 +134,9 @@ def status_payload() -> dict:
         "ollama_models": ollama.list_models(),
         "stt": stt.status,
         "mic": mic.status if mic else "not started",
+        "wake": wake.status,
+        "wake_mode": wake.mode,
+        "wake_phrase": wake.phrase,
         "frontend_clients": len(_clients),
     }
 
@@ -144,13 +168,58 @@ async def handle_text(text: str, source: str) -> None:
         await broadcast(make_message(MSG_RESPONSE, text=result.text))
 
 
+def _on_frame(pcm_bytes: bytes) -> None:
+    """Every 30 ms of mic audio — feed the wake-word detector."""
+    if wake.feed(pcm_bytes):
+        _open_gate()
+
+
 def _on_utterance(pcm_bytes: bytes) -> None:
-    """Mic callback (background thread) -> STT -> brain (async)."""
+    """
+    One detected utterance (background thread) -> gate -> STT -> brain.
+
+    With the audio detector, nothing is transcribed until "hey jarvis"
+    is heard — that's the whole point. With the text detector, we must
+    transcribe first and then check the phrase.
+    """
+    if wake.uses_audio_detector and not _gate_open():
+        return  # not addressed to Jarvis — don't even run Whisper
+
     text = stt.transcribe_pcm(pcm_bytes)
     if not text:
         return
+
+    found, remainder = wake.strip(text)
+    if found:
+        if not remainder:
+            # Just "hey jarvis" — stop listening for the command.
+            _open_gate()
+            wake.reset()
+            return
+        text = remainder
+        _close_gate()
+    elif not _gate_open():
+        return  # wake phrase required and absent
+    else:
+        _close_gate()
+
+    wake.reset()
+    _dispatch(text, "mac_mic")
+
+
+def _dispatch(text: str, source: str) -> None:
+    """Hand a finished command to the async side (mic runs on a thread)."""
     if _loop is not None:
-        asyncio.run_coroutine_threadsafe(handle_text(text, "mac_mic"), _loop)
+        asyncio.run_coroutine_threadsafe(handle_text(text, source), _loop)
+
+
+def _clean_typed(text: str) -> str:
+    """
+    Typed input (Acer UI / HTTP) never needs the wake word, but strip it
+    if the user types it anyway: "hey jarvis click" -> "click".
+    """
+    found, remainder = wake.strip(text or "")
+    return remainder if found else (text or "").strip()
 
 
 # ---------------------------------------------------------------------------
@@ -175,8 +244,11 @@ class CommandIn(BaseModel):
 @app.post("/command")
 async def command(body: CommandIn):
     """Typed command — used by the Acer UI input box and by curl."""
-    asyncio.create_task(handle_text(body.text, "api"))
-    return {"ok": True, "text": body.text}
+    text = _clean_typed(body.text)
+    if not text:
+        return {"ok": False, "error": "nothing to do after the wake word"}
+    asyncio.create_task(handle_text(text, "api"))
+    return {"ok": True, "text": text}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -186,6 +258,7 @@ async def index():
 <h1>Jarvis Backend — online</h1>
 <p>Mac LAN IP: <b>{s['mac_lan_ip']}</b> &middot; Port: <b>{s['port']}</b></p>
 <p>Ollama: {s['ollama']} ({s['ollama_model']}) &middot; STT: {s['stt']} &middot; Mic: {s['mic']}</p>
+<p>Wake word: <b>{s['wake']}</b></p>
 <p>Frontend clients connected: {s['frontend_clients']}</p>
 <p>Acer frontend should connect to <code>ws://{s['mac_lan_ip']}:{s['port']}/ws</code></p>
 """
@@ -209,7 +282,9 @@ async def ws_endpoint(ws: WebSocket) -> None:
             t = data.get("type")
             if t == MSG_TRANSCRIPT:
                 # Frontend sent a typed/spoken command.
-                asyncio.create_task(handle_text(str(data.get("text", "")), "acer_ui"))
+                text = _clean_typed(str(data.get("text", "")))
+                if text:
+                    asyncio.create_task(handle_text(text, "acer_ui"))
             elif t == "ping":
                 await ws.send_json(make_message("pong"))
     except WebSocketDisconnect:

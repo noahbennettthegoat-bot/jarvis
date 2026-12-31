@@ -10,3 +10,7 @@ numpy>=1.24
 
 # Microphone capture (PortAudio)
 sounddevice>=0.4.6
+
+# "Hey Jarvis" wake word (pretrained openWakeWord model, ~1 MB, CPU)
+openwakeword>=0.6.0
+onnxruntime>=1.16

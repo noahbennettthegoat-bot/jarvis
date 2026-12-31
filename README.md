@@ -6,16 +6,16 @@ own local WiFi. No cloud, no accounts, no telemetry.
 ```
 MacBook (Intel, 8 GB)  = BACKEND      Acer (AntiX Linux) = FRONTEND
 ─────────────────────                 ─────────────────────
-🎤 mic + Whisper STT                  🔊 speakers (TTS)
+🎤 mic + "Hey Jarvis" wake word        🔊 speakers (TTS)
 🧠 Ollama qwen2.5-coder:0.5b          ⚡ instant action engine
 🔀 router / brain                     🖥️  HUD at http://<acer>:8081
                                       (xdotool, wmctrl, amixer, …)
         └────────── ws://<mac-ip>:8000/ws ──────────┘
 ```
 
-The Mac listens and thinks. The Acer speaks, shows, and *does* — moving the
-mouse, clicking, typing, and controlling windows through a **separate instant
-action engine that never touches the AI**.
+The Mac listens — but only *acts* when it hears **"Hey Jarvis"**. The Acer
+speaks, shows, and *does*: moving the mouse, clicking, typing, and controlling
+windows through a **separate instant action engine that never touches the AI**.
 
 Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and the wire protocol.
 
@@ -30,6 +30,49 @@ Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and the wire protocol.
 
 Computer control never waits on a language model, and the language model never
 breaks when it's not running.
+
+---
+
+## "Hey Jarvis"
+
+Jarvis does not act on everything it hears. A command has to start with the wake
+phrase:
+
+> **"Hey Jarvis, move the mouse to the top right"**
+> **"Hey Jarvis, what's a Python decorator?"**
+> **"Hey Jarvis."** … then, a second later, **"take a screenshot."**
+
+Two detectors, chosen automatically:
+
+| Mode | What runs | Why |
+|---|---|---|
+| `audio` *(preferred)* | openWakeWord's pretrained **`hey_jarvis`** ONNX model on 80 ms audio frames | ~2 ms per frame, and **Whisper never runs until the wake word fires** — no CPU burn, no accidental actions |
+| `text` *(fallback)* | Whisper transcribes everything; the transcript must start with the phrase | Works with no extra download; heavier, since every utterance is transcribed |
+| `off` | Always listening (old behaviour) | Debugging only |
+
+Check which one is live:
+
+```bash
+curl -s http://localhost:8000/health | python3 -m json.tool | grep wake
+# "wake": "'hey jarvis' via openWakeWord hey_jarvis"
+# "wake_mode": "audio"
+```
+
+The HUD's `wake: "hey jarvis"` pill shows it too — green for the audio detector,
+amber for the text gate.
+
+The phrase is stripped first, so what reaches the brain is just
+`move the mouse to the top right`. **Typed commands in the HUD don't need the
+wake word** (typing is already intent), though they tolerate it.
+
+Tuning (backend env vars):
+
+| Var | Default | Meaning |
+|---|---|---|
+| `JARVIS_WAKE_WORD` | `hey jarvis` | phrase used for display + text matching |
+| `JARVIS_WAKE_MODE` | `auto` | `auto` / `audio` / `text` / `off` |
+| `JARVIS_WAKE_THRESHOLD` | `0.5` | detector score cutoff — raise it if it fires on its own |
+| `JARVIS_WAKE_GATE` | `10` | seconds the follow-up window stays open after the phrase |
 
 ---
 
@@ -69,8 +112,8 @@ JARVIS_BACKEND=ws://192.168.1.23:8000/ws python3 -m frontend.main
 Then open **http://localhost:8081** on the Acer (or `http://<acer-ip>:8081` from
 anything else on the WiFi).
 
-That's it. Say *"Jarvis, move the mouse to the top right"* near the Mac, or type
-into the HUD.
+That's it. Say ***"Hey Jarvis, move the mouse to the top right"*** near the Mac,
+or type into the HUD (typed commands don't need the wake word).
 
 ---
 
@@ -116,6 +159,10 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 | `WHISPER_LANGUAGE` | `en` | STT language |
 | `MIC_ENERGY_THRESHOLD` | `300` | VAD sensitivity (raise in a noisy room) |
 | `MIC_SILENCE_SECONDS` | `0.8` | pause that ends an utterance |
+| `JARVIS_WAKE_WORD` | `hey jarvis` | wake phrase |
+| `JARVIS_WAKE_MODE` | `auto` | `auto` / `audio` / `text` / `off` |
+| `JARVIS_WAKE_THRESHOLD` | `0.5` | wake-word score cutoff |
+| `JARVIS_WAKE_GATE` | `10` | follow-up window after the phrase (s) |
 
 **Frontend (Acer)**
 
@@ -135,12 +182,13 @@ Both halves read environment variables — nothing is hard-coded to an IP.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install pytest
-python -m pytest          # 36 tests, no network, no X11, no model needed
+python -m pytest          # 64 tests, no network, no X11, no model needed
 ```
 
 The suite covers the instant parser (including the "don't type a question
-literally" traps), the wire protocol, and the action registry — every action the
-parser can emit must have an executor.
+literally" traps), the wire protocol, the action registry (every action the
+parser can emit must have an executor), and the wake-word gate — including that
+Whisper never runs before "Hey Jarvis" is heard.
 
 ---
 
@@ -155,6 +203,9 @@ parser can emit must have an executor.
 | `stt unavailable` | `pip install faster-whisper` (first run downloads ~75 MB) |
 | Cycle `Cannot open display` in action errors | Run the frontend *inside* the AntiX desktop session (`DISPLAY=:0`), not from a bare TTY or SSH |
 | Nothing is heard | Lower `MIC_ENERGY_THRESHOLD` to ~150; speak within ~2 m of the Mac |
+| Says "Hey Jarvis", nothing happens | `curl localhost:8000/health` → read `wake_mode`. Lower `JARVIS_WAKE_THRESHOLD` to `0.35`; if it says `text`, install the detector: `pip install openwakeword onnxruntime` |
+| Fires when nobody asked | Raise `JARVIS_WAKE_THRESHOLD` to `0.6`–`0.7` |
+| Wake model won't download | Setup needs internet once; offline, Jarvis falls back to the text gate automatically |
 | Only one machine on hand? | Point `JARVIS_BACKEND` at `ws://127.0.0.1:8000/ws` and run both halves locally |
 
 ## Notes & limits
@@ -164,8 +215,8 @@ parser can emit must have an executor.
 * **Same LAN required.** Everything is plain `ws://` on your local network; don't
   port-forward it to the internet (there's no auth, by design — it's a personal
   appliance behind your router).
-* **No wake word model.** "Jarvis" is stripped as a prefix if present, but speech
-  is always captured — the Mac listens continuously. Add a wake-word engine later
-  if you want it to ignore everything else.
-* The 0.5 B model is fast and a bit dim; swap `OLLAMA_MODEL` for
-  `qwen2.5-coder:1.5b` when you want better answers (still fits in 8 GB).
+* **Wake word is required.** Jarvis only acts after hearing **"Hey Jarvis"**
+  (unless you set `JARVIS_WAKE_MODE=off` on purpose). The Mac does listen
+  continuously, but nothing is transcribed or executed until the phrase fires.
+* The model is **`qwen2.5-coder:0.5b`**, as specified — small and fast, and it
+  leaves room on the 8 GB Mac for Whisper and the wake-word model at the same time.
