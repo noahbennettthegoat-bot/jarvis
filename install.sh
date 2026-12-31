@@ -21,6 +21,10 @@
 
 set -euo pipefail
 
+# NOTE: macOS still ships bash 3.2. Nothing in this file may use bash 4+
+# syntax — no ${var,,} / ${var^^}, no associative arrays, no mapfile.
+# `tests/test_install_script.py` enforces that.
+
 REPO_URL="${JARVIS_REPO:-https://github.com/noahbennettthegoat-bot/jarvis.git}"
 REPO_BRANCH="${JARVIS_BRANCH:-main}"
 INSTALL_DIR="${JARVIS_DIR:-$HOME/jarvis}"
@@ -60,13 +64,22 @@ while [ $# -gt 0 ]; do
     --yes|-y)   ASSUME_YES=1; shift ;;
     --no-start) NO_START=1; shift ;;
     --dry-run)  DRY_RUN=1; shift ;;
-    --help|-h)  sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --help|-h)
+      if [ -f "$0" ]; then
+        sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'
+      else
+        printf 'usage: install.sh [--role backend|frontend] [--yes] [--no-start] [--dry-run]\n'
+      fi
+      exit 0 ;;
     *)          die "unknown option: $1 (try --help)" ;;
   esac
 done
 
 # ------------------------------------------------------------------- helpers
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# bash 3.2 has no ${var,,}; tr is POSIX and everywhere.
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 prompt() {                       # prompt <question> <default>
   local question="$1" default="${2:-}" answer
@@ -91,7 +104,13 @@ if [ -f "./backend/main.py" ] && [ -f "./install.sh" ]; then
 elif [ -f "$INSTALL_DIR/backend/main.py" ]; then
   PROJECT_DIR="$INSTALL_DIR"
   say "   using existing install: $PROJECT_DIR"
-  if have git; then run git -C "$PROJECT_DIR" pull --ff-only --quiet || warn "could not update; continuing with what's there"; fi
+  if have git; then
+    if ! run git -C "$PROJECT_DIR" pull --ff-only --quiet; then
+      warn "couldn't update the existing checkout — it may be out of date."
+      warn "If something misbehaves, start clean with:"
+      warn "    rm -rf \"$PROJECT_DIR\" && re-run this command"
+    fi
+  fi
 else
   say "   cloning into $INSTALL_DIR"
   have git || die "git is required (install it, then re-run)"
@@ -99,6 +118,10 @@ else
   PROJECT_DIR="$INSTALL_DIR"
 fi
 cd "$PROJECT_DIR"
+
+if ! have python3; then
+  die "python3 is required. On macOS run 'xcode-select --install' (or install Python from python.org), then re-run this script."
+fi
 
 # ------------------------------------------------------------------ which box
 step "Which computer is this?"
@@ -117,8 +140,11 @@ if [ -z "$ROLE" ]; then
   say "   1) ${BOLD}MacBook${RESET}   — the brain: microphone, speech-to-text, AI model, pairing code"
   say "   2) ${BOLD}Acer / other${RESET} — the hands and voice: speakers, screen, mouse/keyboard control"
   say ""
+  if [ ! -t 0 ]; then
+    say "   (no terminal to ask on, so using the default: $guess — pass --role to override)"
+  fi
   choice="$(prompt "Choose [1/2] (default: $guess) > " "")"
-  case "${choice,,}" in
+  case "$(lower "$choice")" in
     1|backend|mac|macbook) ROLE="backend" ;;
     2|frontend|acer|linux) ROLE="frontend" ;;
     "")                    ROLE="$guess" ;;
@@ -126,6 +152,7 @@ if [ -z "$ROLE" ]; then
   esac
 fi
 
+ROLE="$(lower "$ROLE")"
 case "$ROLE" in backend|frontend) ;; *) die "role must be 'backend' or 'frontend'" ;; esac
 say "   → ${BOLD}${ROLE}${RESET}"
 
