@@ -21,6 +21,10 @@
 
 set -euo pipefail
 
+# The self-update handoff below re-runs this script in a new process, so the
+# original arguments have to survive the parse loop (which shifts them away).
+ORIG_ARGS=("$@")
+
 # NOTE: macOS still ships bash 3.2. Nothing in this file may use bash 4+
 # syntax — no ${var,,} / ${var^^}, no associative arrays, no mapfile.
 # `tests/test_install_script.py` enforces that.
@@ -118,6 +122,26 @@ else
   PROJECT_DIR="$INSTALL_DIR"
 fi
 cd "$PROJECT_DIR"
+
+# --- self-update ---------------------------------------------------------
+# The copy you `curl` can be minutes stale: GitHub's raw CDN caches it, while
+# `git clone`/`git pull` below always gets the truth. So this piped copy only
+# bootstraps — once the checkout is current, re-run the installer from the
+# checkout and let the cached one step aside. Otherwise a stale installer can
+# die on a bug that was already fixed upstream.
+running_self="$0"
+if [ -f "$running_self" ]; then
+  running_self="$(cd "$(dirname "$running_self")" && pwd)/$(basename "$running_self")"
+else
+  running_self=""   # piped from curl: there is no file
+fi
+local_self="$PROJECT_DIR/install.sh"
+
+if [ "${JARVIS_BOOTSTRAPPED:-0}" != "1" ] && [ -f "$local_self" ] && [ "$running_self" != "$local_self" ]; then
+  say "   switching to the installer in the checkout (the downloaded copy may be cached)"
+  # ${arr[@]+...} keeps `set -u` happy on bash 3.2 when there are no args.
+  exec env JARVIS_BOOTSTRAPPED=1 bash "$local_self" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+fi
 
 if ! have python3; then
   die "python3 is required. On macOS run 'xcode-select --install' (or install Python from python.org), then re-run this script."
