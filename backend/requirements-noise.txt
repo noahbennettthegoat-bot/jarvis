@@ -1,0 +1,4 @@
+# Background-noise rejection. Prebuilt wheels exist for Intel macOS on
+# Python 3.13, so this normally installs. Without it Jarvis falls back to
+# DSP-only detection (still ignores most fans/hum, slightly less strict).
+webrtcvad-wheels>=2.0.14

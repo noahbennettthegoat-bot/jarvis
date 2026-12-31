@@ -1,0 +1,9 @@
+# Optional: the AUDIO wake-word detector (openWakeWord + onnxruntime).
+#
+# onnxruntime stopped publishing Intel-macOS wheels: current versions are
+# arm64-only, and the last universal2 builds need macOS 13+. On an Intel Mac
+# running macOS 12 this group cannot install, and that is fine — Jarvis falls
+# back to the text gate (see backend/wake_word.py), which checks transcripts
+# for "hey jarvis" instead of listening for it acoustically.
+openwakeword>=0.6.0
+onnxruntime>=1.16

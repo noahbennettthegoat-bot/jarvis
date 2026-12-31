@@ -15,8 +15,10 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "install.sh"
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "install.sh"
 TEXT = SCRIPT.read_text()
+ALL_SCRIPTS = sorted([SCRIPT] + list((ROOT / "scripts").glob("*.sh")))
 
 # Constructs that exist in bash 4+ only.
 BASH4_PATTERNS = {
@@ -36,15 +38,44 @@ def test_script_exists_and_is_executable():
     assert os.access(SCRIPT, os.X_OK), "install.sh must be executable"
 
 
+@pytest.mark.parametrize("script", ALL_SCRIPTS, ids=lambda p: p.name)
 @pytest.mark.parametrize("pattern,label", list(BASH4_PATTERNS.items()))
-def test_no_bash4_only_syntax(pattern, label):
-    # Comments are exempt: the file documents the forbidden syntax by name.
+def test_no_bash4_only_syntax(script, pattern, label):
+    """Every shell script, not just install.sh — they all run under bash 3.2."""
+    # Comments are exempt: the files document the forbidden syntax by name.
     hits = [
-        f"line {i}: {line.strip()}"
-        for i, line in enumerate(TEXT.splitlines(), 1)
+        f"{script.name} line {i}: {line.strip()}"
+        for i, line in enumerate(script.read_text().splitlines(), 1)
         if not line.lstrip().startswith("#") and re.search(pattern, line)
     ]
     assert not hits, f"{label} will break on macOS bash 3.2:\n" + "\n".join(hits)
+
+
+def test_setup_mac_never_aborts_on_optional_failures():
+    """
+    On Intel macOS 12 several components genuinely cannot install (no
+    onnxruntime wheel, Homebrew is Tier 3). `set -e` there would abandon the
+    whole install at the first one, leaving the user with nothing.
+    """
+    text = (ROOT / "scripts" / "setup_mac.sh").read_text()
+    assert "set -uo pipefail" in text
+    assert "set -euo pipefail" not in text
+    assert "set -eu" not in text
+
+
+def test_requirements_are_split_so_one_failure_cannot_block_the_rest():
+    backend = ROOT / "backend"
+    core = (backend / "requirements-core.txt").read_text()
+    assert "fastapi" in core
+
+    wake = (backend / "requirements-wake.txt").read_text()
+    assert "onnxruntime" in wake
+    # The file must explain *why* it may not install on the user's Mac.
+    assert "Intel" in wake
+
+    umbrella = (backend / "requirements.txt").read_text()
+    for group in ("core", "stt", "mic", "noise", "wake"):
+        assert f"-r requirements-{group}.txt" in umbrella
 
 
 def test_parses_with_bash():
